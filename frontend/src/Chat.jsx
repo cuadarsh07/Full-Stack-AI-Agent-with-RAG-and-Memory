@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import PropTypes from 'prop-types'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { createBackendReadiness } from './backendReadiness'
 import {
   AlertTriangle,
   Bot,
@@ -20,6 +21,7 @@ import {
 
 const API_BASE_URL =
   import.meta.env.VITE_API_URL || 'https://ai-agent-backend-l44r.onrender.com'
+const ensureBackendReady = createBackendReadiness({ baseUrl: API_BASE_URL })
 const SESSION_STORAGE_KEY = 'adarsh-ai-session-id'
 const MESSAGE_STORAGE_KEY = 'adarsh-ai-visible-messages'
 const FALLBACK_ASSISTANT_REPLY = "I'm here and ready to help."
@@ -268,6 +270,14 @@ export default function Chat({ newChatEventName }) {
   const [input, setInput] = useState('')
   const [error, setError] = useState('')
   const [isLoading, setIsLoading] = useState(false)
+  const [isWarming, setIsWarming] = useState(false)
+  const sendingRef = useRef(false)
+  const generationRef = useRef(0)
+
+  useEffect(() => {
+    // Wake Render as soon as the frontend mounts (also deduplicates StrictMode).
+    void ensureBackendReady().catch(() => {})
+  }, [])
   const [pendingFeedback, setPendingFeedback] = useState({})
   const messagesEndRef = useRef(null)
   const textareaRef = useRef(null)
@@ -293,6 +303,10 @@ export default function Chat({ newChatEventName }) {
   }, [messages, isLoading])
 
   const handleNewChat = useCallback(() => {
+    generationRef.current += 1
+    sendingRef.current = false
+    setIsLoading(false)
+    setIsWarming(false)
     const nextSessionId = makeSessionId()
     setMessages([])
     setInput('')
@@ -326,10 +340,13 @@ export default function Chat({ newChatEventName }) {
 
   const sendMessage = async (messageText) => {
     const trimmedInput = String(messageText ?? '').trim()
-    if (!trimmedInput || isLoading) {
+    if (!trimmedInput || sendingRef.current) {
       return
     }
 
+    sendingRef.current = true
+    const generation = generationRef.current
+    let waitingForBackend = true
     const userMessage = {
       id: makeClientId(),
       role: 'user',
@@ -346,7 +363,16 @@ export default function Chat({ newChatEventName }) {
     setError('')
     setIsLoading(true)
 
+    const warmingTimer = setTimeout(() => {
+      if (generation === generationRef.current) setIsWarming(true)
+    }, 2500)
+
     try {
+      await ensureBackendReady()
+      if (generation !== generationRef.current) return
+      waitingForBackend = false
+      clearTimeout(warmingTimer)
+      setIsWarming(false)
       const response = await fetch(`${API_BASE_URL}/master-chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -365,6 +391,7 @@ export default function Chat({ newChatEventName }) {
       }
 
       const data = await response.json()
+      if (generation !== generationRef.current) return
       setSessionId(typeof data.session_id === 'string' ? data.session_id : sessionId)
       const structuredResponse = normalizeStructuredResponse(data.structured_response, data.answer)
       setMessages((previousMessages) => [
@@ -381,6 +408,12 @@ export default function Chat({ newChatEventName }) {
         },
       ])
     } catch (requestError) {
+      if (generation !== generationRef.current) return
+      if (waitingForBackend) {
+        // No chat request was sent; restore the draft so retry is safe.
+        setMessages((previous) => previous.filter((message) => message.id !== userMessage.id))
+        setInput(trimmedInput)
+      }
       console.error('Master chat request failed:', requestError)
       setError(
         requestError instanceof Error
@@ -388,7 +421,12 @@ export default function Chat({ newChatEventName }) {
           : 'Unable to reach the backend. Check VITE_API_URL or the FastAPI server.',
       )
     } finally {
-      setIsLoading(false)
+      clearTimeout(warmingTimer)
+      if (generation === generationRef.current) {
+        sendingRef.current = false
+        setIsLoading(false)
+        setIsWarming(false)
+      }
     }
   }
 
@@ -411,6 +449,7 @@ export default function Chat({ newChatEventName }) {
     setPendingFeedback((current) => ({ ...current, [messageId]: true }))
 
     try {
+      await ensureBackendReady()
       const response = await fetch(`${API_BASE_URL}/feedback`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -618,6 +657,13 @@ export default function Chat({ newChatEventName }) {
                     <Loader2 className="h-4.5 w-4.5 animate-spin" />
                   </div>
                   <div className="max-w-[76%] rounded-[24px] border border-white/10 bg-white/[0.04] px-4 py-3.5 text-zinc-300">
+                    {isWarming ? (
+                      <div role="status" aria-live="polite">
+                        <p className="text-sm font-semibold text-amber-100">Connecting to cloud backend...</p>
+                        <p className="mt-2 text-sm leading-6 text-zinc-300">The Render free-tier server may be asleep. Please wait while it wakes up. Your message will be sent automatically once the server is ready.</p>
+                      </div>
+                    ) : (
+                    <>
                     <div className="flex flex-wrap gap-2">
                       <span className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-3 py-1 text-xs font-semibold text-emerald-100">
                         Reviewing profile details
@@ -629,6 +675,8 @@ export default function Chat({ newChatEventName }) {
                     <p className="mt-3.5 text-sm leading-6 text-zinc-300">
                       Thinking through the best answer for you.
                     </p>
+                    </>
+                    )}
                   </div>
                 </div>
               )}
