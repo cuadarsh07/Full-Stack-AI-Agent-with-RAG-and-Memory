@@ -218,7 +218,15 @@ if not vectors:
 vector_ids = {vector["id"] for vector in vectors}
 existing_ids = set()
 for page in index.list(namespace=NAMESPACE):
-    existing_ids.update(page)
+    # Pinecone SDK 9+ returns ListResponse pages containing ListItem objects.
+    # Older SDKs return lists of string IDs.
+    for item in getattr(page, "vectors", page):
+        vector_id = item if isinstance(item, str) else getattr(item, "id", None)
+        if not isinstance(vector_id, str) or not vector_id:
+            raise RuntimeError("Invalid vector ID returned by Pinecone; aborting refresh.")
+        existing_ids.add(vector_id)
+
+print(f"Found {len(existing_ids)} existing resume vectors in {NAMESPACE}.")
 
 response = index.upsert(vectors=vectors, namespace=NAMESPACE)
 print("Upload response:", response)
