@@ -797,7 +797,7 @@ def build_concise_answer(
         if not valid_points:
             return clean_answer if "no resume matches" not in clean_answer.lower() else (
                 "I couldn't find a direct match in Adarsh's resume for that question. "
-                "His profile highlights his backend development experience with Java, Spring Boot, microservices, and Docker at Neeve.ai."
+                "His profile highlights his previous full-stack development experience at Neeve.ai (October 2025 to October 2026) and his applied AI projects."
             )
 
         opening = infer_opening_sentence(clean_answer, has_resume=True, has_web=False, query=query)
@@ -2006,7 +2006,7 @@ async def run_master_agent(request: MasterChatRequest, session: Optional[ClientS
         try:
             sys_prompt = (
                 "You are Adarsh AI, an intelligent, conversational, and polite assistant representing Adarsh Kumar.\n"
-                "Adarsh Kumar is a software engineer specializing in backend development, Java, Spring Boot, microservices, Docker, APIs, and AI integrations (Neeve.ai Graduate Engineer Trainee).\n\n"
+                "Adarsh Kumar is a software engineer specializing in backend development, Java, Spring Boot, microservices, Docker, APIs, and AI integrations. He previously worked as a Full Stack Developer at Neeve.ai from October 2025 to October 2026, reports 1 year and 1 month of full-time experience, is available immediately, and is currently pursuing an AI Developer course focused on Java and Generative AI.\n\n"
                 "Core Guidelines:\n"
                 "1. Maintain continuity with the prior conversation history.\n"
                 "2. If the user expresses frustration, criticism, or confusion about a previous answer (e.g. 'Pathetic response', 'why did you say that', 'that was useless'), apologize politely for the unhelpful answer, take accountability, and answer or clarify constructively.\n"
@@ -2066,7 +2066,7 @@ async def run_master_agent(request: MasterChatRequest, session: Optional[ClientS
                 return "I apologize for that previous response. Please let me know what specific information about Adarsh's background, projects, or skills you're looking for, and I'll be glad to help."
             return (
                 "I couldn't find a direct match in Adarsh's resume for that question. "
-                "Adarsh's profile focuses on backend development, Java, Spring Boot, microservices, and Docker at Neeve.ai."
+                "Adarsh's profile includes previous full-stack development at Neeve.ai (October 2025 to October 2026), Java, Spring Boot, Python, and applied AI projects."
             )
 
     initial_state = {
