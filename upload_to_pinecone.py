@@ -210,26 +210,25 @@ for index_number, (chunk, text, embedding) in enumerate(
 
 print(f"Prepared {len(vectors)} vectors for upload.")
 
-vector_ids = [vector["id"] for vector in vectors]
+# Snapshot old IDs only in the dedicated resume namespace. Upsert first so
+# a failed refresh does not erase the existing resume.
+if not vectors:
+    raise ValueError("Refusing to refresh the resume with zero vectors.")
 
-print(f"Deleting existing vectors in namespace '{NAMESPACE}' before upload...")
-try:
-    index.delete(
-        ids=vector_ids,
-        namespace=NAMESPACE,
-    )
-    time.sleep(5)
-except Exception as error:
-    if "Namespace not found" not in str(error):
-        raise
-    print(f"Namespace '{NAMESPACE}' does not exist yet; skipping delete.")
+vector_ids = {vector["id"] for vector in vectors}
+existing_ids = set()
+for page in index.list(namespace=NAMESPACE):
+    existing_ids.update(page)
 
-response = index.upsert(
-    vectors=vectors,
-    namespace=NAMESPACE,
-)
-
+response = index.upsert(vectors=vectors, namespace=NAMESPACE)
 print("Upload response:", response)
+if getattr(response, "upserted_count", 0) != len(vectors):
+    raise RuntimeError("Upsert incomplete; keeping previous vectors.")
+
+stale_ids = sorted(existing_ids - vector_ids)
+for offset in range(0, len(stale_ids), 1000):
+    index.delete(ids=stale_ids[offset:offset + 1000], namespace=NAMESPACE)
+print(f"Removed {len(stale_ids)} stale resume vectors from {NAMESPACE}.")
 
 stats = index.describe_index_stats()
 print("Index stats after upload:")
